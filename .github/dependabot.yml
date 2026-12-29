@@ -5,3 +5,6 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    # Garde-fou contre une version publiée par erreur ou compromise, retirée dans la semaine.
+    cooldown:
+      default-days: 7
