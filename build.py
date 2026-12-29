@@ -44,6 +44,7 @@ SOURCES = ROOT / "sources"
 
 # Doit rester sous la borne de l'application (FeedSource.kt : 512 000 octets).
 MAX_BYTES = 500_000
+MAX_FILE_BYTES = 512_000  # au-delà, l'application refuse le fichier signé (FeedSource.kt)
 MAX_SALES = 200  # par commune et par type ; réduit si le fichier dépasse MAX_BYTES
 MIN_SALES = 50
 YEARS_BACK = 3
@@ -349,6 +350,12 @@ def previous(out, name):
     return json.loads(json.loads(path.read_text())["payload"])
 
 
+def signed_size(data):
+    """La taille, à peu près, d'un fichier publié : ses données y sont un texte dans du JSON, guillemets échappés."""
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    return len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+
+
 def write(out, name, data, keys, today):
     """Écrit le fichier si ses données ont changé ; rend sa taille, ou 0 s'il est inchangé."""
     old = previous(out, name)
@@ -366,10 +373,13 @@ def write(out, name, data, keys, today):
     if not verify(payload, signature, keys[1]):
         raise SystemExit(f"{name} : la signature ne se vérifie pas, rien n'est publié")
     body = json.dumps({"signature": signature, "payload": payload}, ensure_ascii=False, separators=(",", ":"))
+    size = len(body.encode("utf-8"))
+    if size > MAX_FILE_BYTES:
+        raise SystemExit(f"{name} : {size} octets une fois signé, l'application le refuserait ; rien n'est publié")
     (out / "v1").mkdir(parents=True, exist_ok=True)
     (out / "v1" / f"{name}.json").write_text(body, encoding="utf-8")
-    log(f"{name} : version {version}, {len(body.encode('utf-8'))} octets")
-    return len(body.encode("utf-8"))
+    log(f"{name} : version {version}, {size} octets")
+    return size
 
 
 def main():
@@ -439,10 +449,10 @@ def main():
             data, sales = built
             cap = MAX_SALES
             # Le fichier doit tenir sous la borne de l'application : on garde moins de ventes par commune s'il le faut.
-            while len(json.dumps(data, separators=(",", ":"))) > MAX_BYTES - 2_000 and cap > MIN_SALES:
+            while signed_size(data) > MAX_BYTES - 2_000 and cap > MIN_SALES:
                 cap -= 25
                 data = homes_data(dep, sales, cap)
-            if len(json.dumps(data, separators=(",", ":"))) > MAX_BYTES - 2_000:
+            if signed_size(data) > MAX_BYTES - 2_000:
                 raise SystemExit(f"{name} : trop gros même à {cap} ventes par commune")
             write(out, name, data, keys, today)
         if failures and len(failures) > len(DEPARTMENTS) // 2:
